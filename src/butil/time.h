@@ -48,15 +48,19 @@ const char* last_changed_revision();
 // ----------------------
 
 // Let tm->tv_nsec be in [0, 1,000,000,000) if it's not.
+// The type of tv_sec/tv_nsec differs between platforms (time_t/long on POSIX,
+// long on Windows) so each store is cast explicitly to keep -Wconversion quiet.
 inline void timespec_normalize(timespec* tm) {
     if (tm->tv_nsec >= 1000000000L) {
         const int64_t added_sec = tm->tv_nsec / 1000000000L;
-        tm->tv_sec += added_sec;
-        tm->tv_nsec -= added_sec * 1000000000L;
+        tm->tv_sec = static_cast<decltype(tm->tv_sec)>(tm->tv_sec + added_sec);
+        tm->tv_nsec = static_cast<decltype(tm->tv_nsec)>(
+            tm->tv_nsec - added_sec * 1000000000L);
     } else if (tm->tv_nsec < 0) {
         const int64_t sub_sec = (tm->tv_nsec - 999999999L) / 1000000000L;
-        tm->tv_sec += sub_sec;
-        tm->tv_nsec -= sub_sec * 1000000000L;
+        tm->tv_sec = static_cast<decltype(tm->tv_sec)>(tm->tv_sec + sub_sec);
+        tm->tv_nsec = static_cast<decltype(tm->tv_nsec)>(
+            tm->tv_nsec - sub_sec * 1000000000L);
     }
 }
 
@@ -79,7 +83,8 @@ inline void timespec_minus(timespec *tm, const timespec& span) {
 // Get the timespec after specified duration from |start_time|
 // ------------------------------------------------------------------
 inline timespec nanoseconds_from(timespec start_time, int64_t nanoseconds) {
-    start_time.tv_nsec += nanoseconds;
+    start_time.tv_nsec = static_cast<decltype(start_time.tv_nsec)>(
+        start_time.tv_nsec + nanoseconds);
     timespec_normalize(&start_time);
     return start_time;
 }

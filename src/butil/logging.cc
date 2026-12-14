@@ -176,11 +176,7 @@ const int kAlwaysPrintErrorLevel = BLOG_ERROR;
 // Which log file to use? This is initialized by InitLogging or
 // will be lazily initialized to the default value when it is
 // first needed.
-#if defined(OS_WIN)
-typedef std::wstring PathString;
-#else
 typedef std::string PathString;
-#endif
 PathString* log_file_name = nullptr;
 
 // this file is lazily opened and the handle may be nullptr
@@ -208,7 +204,7 @@ int32_t CurrentProcessId() {
 
 void DeleteFilePath(const PathString& log_name) {
 #if defined(OS_WIN)
-    DeleteFile(log_name.c_str());
+    DeleteFileA(log_name.c_str());
 #elif defined (OS_NACL)
     // Do nothing; unlink() isn't supported on NaCl.
 #else
@@ -237,15 +233,15 @@ static PathString GetProcessName() {
 PathString GetDefaultLogFile() {
 #if defined(OS_WIN)
     // On Windows we use the same path as the exe.
-    wchar_t module_name[MAX_PATH];
-    GetModuleFileName(nullptr, module_name, MAX_PATH);
+    char module_name[MAX_PATH];
+    GetModuleFileNameA(nullptr, module_name, MAX_PATH);
 
     PathString log_file = module_name;
     PathString::size_type last_backslash =
         log_file.rfind('\\', log_file.size());
     if (last_backslash != PathString::npos)
         log_file.erase(last_backslash + 1);
-    log_file += L"debug.log";
+    log_file += "debug.log";
     return log_file;
 #elif defined(OS_LINUX)
     return GetProcessName() + ".log";
@@ -278,16 +274,16 @@ public:
         if (lock_log_file == LOCK_LOG_FILE) {
 #if defined(OS_WIN)
             if (!log_mutex) {
-                std::wstring safe_name;
+                std::string safe_name;
                 if (new_log_file)
                     safe_name = new_log_file;
                 else
                     safe_name = GetDefaultLogFile();
                 // \ is not a legal character in mutex names so we replace \ with /
                 std::replace(safe_name.begin(), safe_name.end(), '\\', '/');
-                std::wstring t(L"Global\\");
+                std::string t("Global\\");
                 t.append(safe_name);
-                log_mutex = ::CreateMutex(nullptr, FALSE, t.c_str());
+                log_mutex = ::CreateMutexA(nullptr, FALSE, t.c_str());
 
                 if (log_mutex == nullptr) {
 #if DEBUG
@@ -382,14 +378,14 @@ bool InitializeLogFileHandle() {
 
     if ((logging_destination & LOG_TO_FILE) != 0) {
 #if defined(OS_WIN)
-        log_file = CreateFile(log_file_name->c_str(), GENERIC_WRITE,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        log_file = CreateFileA(log_file_name->c_str(), GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (log_file == INVALID_HANDLE_VALUE || log_file == nullptr) {
             // try the current directory
-            log_file = CreateFile(L".\\debug.log", GENERIC_WRITE,
-                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            log_file = CreateFileA(".\\debug.log", GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (log_file == INVALID_HANDLE_VALUE || log_file == nullptr) {
                 log_file = nullptr;
                 return false;
@@ -1613,10 +1609,10 @@ void RawLog(int level, const char* message) {
 #undef write
 
 #if defined(OS_WIN)
-std::wstring GetLogFileFullPath() {
+std::string GetLogFileFullPath() {
     if (log_file_name)
         return *log_file_name;
-    return std::wstring();
+    return std::string();
 }
 #endif
 

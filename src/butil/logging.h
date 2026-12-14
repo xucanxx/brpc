@@ -219,12 +219,11 @@
 
 namespace logging {
 
-// TODO(avi): do we want to do a unification of character types here?
-#if defined(OS_WIN)
-typedef wchar_t LogChar;
-#else
+// brpc logs narrow characters on every platform: all call sites pass __FILE__
+// and __func__ (which are char), and LogSink::OnLogMessage / add_vlog_site
+// take const char*. Keeping LogChar as char on Windows means the Win32 file
+// APIs are used in their ANSI (A) variants and no widening is needed.
 typedef char LogChar;
-#endif
 
 // Where to record logging output? A flat file and/or system debug log
 // via OutputDebugString.
@@ -1142,7 +1141,7 @@ BUTIL_EXPORT void RawLog(int level, const char* message);
 
 #if defined(OS_WIN)
 // Returns the default log file path.
-BUTIL_EXPORT std::wstring GetLogFileFullPath();
+BUTIL_EXPORT std::string GetLogFileFullPath();
 #endif
 
 inline LogStream& noflush(LogStream& ls) {
