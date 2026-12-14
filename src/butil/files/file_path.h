@@ -447,7 +447,7 @@ BUTIL_EXPORT extern void PrintTo(const butil::FilePath& path, std::ostream* out)
 // Provide a hash function so that hash_sets and maps can contain FilePath
 // objects.
 namespace BUTIL_HASH_NAMESPACE {
-#if defined(COMPILER_GCC)
+#if defined(COMPILER_GCC) || defined(OS_WIN)
 
 template<>
 struct hash<butil::FilePath> {
@@ -456,7 +456,7 @@ struct hash<butil::FilePath> {
   }
 };
 
-#elif defined(COMPILER_MSVC)
+#elif defined(COMPILER_MSVC) && !defined(OS_WIN)
 
 inline size_t hash_value(const butil::FilePath& f) {
   return hash_value(f.value());

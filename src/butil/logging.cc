@@ -28,12 +28,9 @@ DEFINE_bool(escape_log, false, "Escape log content before printing");
 #if defined(OS_WIN)
 #include <io.h>
 #include <windows.h>
+#include "butil/win32/butil_win_port.h"
 typedef HANDLE FileHandle;
 typedef HANDLE MutexHandle;
-// Windows warns on using write().  It prefers _write().
-#define write(fd, buf, count) _write(fd, buf, static_cast<unsigned int>(count))
-// Windows doesn't define STDERR_FILENO.  Define it here.
-#define STDERR_FILENO 2
 #elif defined(OS_MACOSX)
 #include <mach/mach.h>
 #include <mach/mach_time.h>

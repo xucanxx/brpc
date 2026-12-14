@@ -56,7 +56,11 @@ SET(CPACK_GENERATOR "DEB")
 SET(CPACK_DEBIAN_PACKAGE_MAINTAINER "brpc authors")
 INCLUDE(CPack)
 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+if(MSVC)
+    if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19.20)
+        message(FATAL_ERROR "MSVC is too old, please install a newer version supporting C++14")
+    endif()
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # require at least gcc 5.0
     if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 5.0)
         message(FATAL_ERROR "GCC is too old, please install a newer version supporting C++14")
@@ -67,7 +71,7 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "Clang is too old, please install a newer version supporting C++14")
     endif()
 else()
-    message(WARNING "You are using an unsupported compiler! Compilation has only been tested with Clang and GCC.")
+    message(WARNING "You are using an unsupported compiler! Compilation has only been tested with Clang, GCC and MSVC.")
 endif()
 
 set(BRPC_COMMON_COMPILE_OPTIONS)
@@ -83,7 +87,9 @@ if(WITH_FLATBUFFERS)
     set(BRPC_CXX_STANDARD 17)
 endif()
 
-if(WITH_DEBUG_SYMBOLS)
+if(MSVC)
+    list(APPEND BRPC_COMMON_COMPILE_OPTIONS /Zi)
+elseif(WITH_DEBUG_SYMBOLS)
     list(APPEND BRPC_COMMON_COMPILE_OPTIONS -g)
 endif()
 
@@ -94,11 +100,27 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 find_package(GFLAGS REQUIRED)
 
-execute_process(
-    COMMAND bash -c "${CMAKE_CURRENT_SOURCE_DIR}/tools/get_brpc_revision.sh ${CMAKE_CURRENT_SOURCE_DIR} | tr -d '\n'"
-    OUTPUT_VARIABLE BRPC_REVISION
-)
+if(WIN32)
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE BRPC_REVISION
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+    endif()
+else()
+    execute_process(
+        COMMAND bash -c "${CMAKE_CURRENT_SOURCE_DIR}/tools/get_brpc_revision.sh ${CMAKE_CURRENT_SOURCE_DIR} | tr -d '\n'"
+        OUTPUT_VARIABLE BRPC_REVISION
+    )
+endif()
 string(REPLACE "\\|" "|" BRPC_REVISION "${BRPC_REVISION}")
+if(NOT BRPC_REVISION)
+    set(BRPC_REVISION ${BRPC_VERSION})
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     list(APPEND BRPC_COMMON_COMPILE_OPTIONS
@@ -107,33 +129,73 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     )
 endif()
 
-list(APPEND BRPC_COMMON_DEFINITIONS
-    __const__=__unused__
-    _GNU_SOURCE
-    USE_SYMBOLIZE
-    NO_TCMALLOC
-    __STDC_FORMAT_MACROS
-    __STDC_LIMIT_MACROS
-    __STDC_CONSTANT_MACROS
-)
-
-if(WITH_ASAN)
-    list(APPEND BRPC_COMMON_COMPILE_OPTIONS -fsanitize=address)
-    list(APPEND BRPC_COMMON_LINK_OPTIONS -fsanitize=address)
+if(MSVC)
+    list(APPEND BRPC_COMMON_DEFINITIONS
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        _CRT_SECURE_NO_WARNINGS
+        _CRT_NONSTDC_NO_DEPRECATE
+        _WINSOCK_DEPRECATED_NO_WARNINGS
+        _WIN32_WINNT=0x0A00
+        __STDC_FORMAT_MACROS
+        __STDC_LIMIT_MACROS
+        __STDC_CONSTANT_MACROS
+    )
+else()
+    list(APPEND BRPC_COMMON_DEFINITIONS
+        __const__=__unused__
+        _GNU_SOURCE
+        USE_SYMBOLIZE
+        NO_TCMALLOC
+        __STDC_FORMAT_MACROS
+        __STDC_LIMIT_MACROS
+        __STDC_CONSTANT_MACROS
+    )
 endif()
 
-list(APPEND BRPC_COMMON_COMPILE_OPTIONS
-    -O2
-    -pipe
-    -Wall
-    -W
-    -fPIC
-    -fstrict-aliasing
-    -Wno-unused-parameter
-    -fno-omit-frame-pointer
-    "-DBRPC_REVISION=\"${BRPC_REVISION}\""
-    $<$<COMPILE_LANGUAGE:CXX>:-Wno-invalid-offsetof>
-)
+if(WITH_ASAN)
+    if(MSVC)
+        list(APPEND BRPC_COMMON_COMPILE_OPTIONS /fsanitize=address)
+    else()
+        list(APPEND BRPC_COMMON_COMPILE_OPTIONS -fsanitize=address)
+        list(APPEND BRPC_COMMON_LINK_OPTIONS -fsanitize=address)
+    endif()
+endif()
+
+if(MSVC)
+    list(APPEND BRPC_COMMON_COMPILE_OPTIONS
+        /O2
+        /W3
+        /EHsc
+        /utf-8
+        /bigobj
+        /MP
+        /wd4100  # unreferenced formal parameter
+        /wd4127  # conditional expression is constant
+        /wd4244  # conversion may lose data
+        /wd4251  # needs dll-interface
+        /wd4267  # size_t -> smaller type
+        /wd4351  # new behavior: elements of array default-initialized
+        /wd4355  # 'this' used in initializer list
+        /wd4503  # decorated name length exceeded
+        /wd4702  # unreachable code
+        /wd4996  # deprecated CRT/posix names
+        "-DBRPC_REVISION=\"${BRPC_REVISION}\""
+    )
+else()
+    list(APPEND BRPC_COMMON_COMPILE_OPTIONS
+        -O2
+        -pipe
+        -Wall
+        -W
+        -fPIC
+        -fstrict-aliasing
+        -Wno-unused-parameter
+        -fno-omit-frame-pointer
+        "-DBRPC_REVISION=\"${BRPC_REVISION}\""
+        $<$<COMPILE_LANGUAGE:CXX>:-Wno-invalid-offsetof>
+    )
+endif()
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")

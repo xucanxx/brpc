@@ -28,7 +28,56 @@
 #include "butil/build_config.h"
 #include "butil/third_party/murmurhash3/murmurhash3.h"   // fmix64
 
-#if defined(COMPILER_MSVC)
+#if defined(COMPILER_MSVC) && defined(OS_WIN)
+
+// `<hash_map>` and `<hash_set>` were dropped from MSVC's STL, so on Windows the
+// old containers are mapped onto the C++11 unordered ones. The names, the
+// arity-2 usage and the "specialize `hash<K>`" extension point are preserved,
+// so the trivially-hashable and string specializations below keep working.
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <unordered_map>
+#include <unordered_set>
+
+#define BUTIL_HASH_NAMESPACE butil_win_hash
+
+namespace BUTIL_HASH_NAMESPACE {
+
+// Extension point: anything usable as a key specializes this.
+template <typename T>
+struct hash {
+  std::size_t operator()(const T& v) const { return std::hash<T>()(v); }
+};
+
+template <typename T>
+struct equal_to {
+  bool operator()(const T& lhs, const T& rhs) const { return lhs == rhs; }
+};
+
+template <typename Key, typename T,
+          typename Hash = hash<Key>, typename Eq = equal_to<Key>,
+          typename Alloc = std::allocator<std::pair<const Key, T> > >
+using hash_map = std::unordered_map<Key, T, Hash, Eq, Alloc>;
+
+template <typename Key, typename T,
+          typename Hash = hash<Key>, typename Eq = equal_to<Key>,
+          typename Alloc = std::allocator<std::pair<const Key, T> > >
+using hash_multimap = std::unordered_multimap<Key, T, Hash, Eq, Alloc>;
+
+template <typename Key,
+          typename Hash = hash<Key>, typename Eq = equal_to<Key>,
+          typename Alloc = std::allocator<Key> >
+using hash_set = std::unordered_set<Key, Hash, Eq, Alloc>;
+
+template <typename Key,
+          typename Hash = hash<Key>, typename Eq = equal_to<Key>,
+          typename Alloc = std::allocator<Key> >
+using hash_multiset = std::unordered_multiset<Key, Hash, Eq, Alloc>;
+
+}  // namespace BUTIL_HASH_NAMESPACE
+
+#elif defined(COMPILER_MSVC)
 #include <hash_map>
 #include <hash_set>
 
@@ -223,7 +272,7 @@ namespace BUTIL_HASH_NAMESPACE {
 // NOTE(gejun): Specialize ptr as well which is supposed to work with 
 // containers by default
 
-#if defined(COMPILER_MSVC)
+#if defined(COMPILER_MSVC) && !defined(OS_WIN)
 
 template<typename Type1, typename Type2>
 inline std::size_t hash_value(const std::pair<Type1, Type2>& value) {
@@ -234,7 +283,7 @@ inline std::size_t hash_value(Type* ptr) {
   return (uintptr_t)ptr;
 }
 
-#elif defined(COMPILER_GCC)
+#elif defined(COMPILER_GCC) || defined(OS_WIN)
 template<typename Type1, typename Type2>
 struct hash<std::pair<Type1, Type2> > {
   std::size_t operator()(std::pair<Type1, Type2> value) const {

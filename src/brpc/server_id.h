@@ -79,14 +79,14 @@ private:
 
 
 namespace BUTIL_HASH_NAMESPACE {
-#if defined(COMPILER_GCC)
+#if defined(COMPILER_GCC) || defined(OS_WIN)
 template<>
 struct hash<brpc::ServerId> {
     std::size_t operator()(const ::brpc::ServerId& tagged_id) const {
         return hash<std::string>()(tagged_id.tag) * 101 + tagged_id.id;
     }
 };
-#elif defined(COMPILER_MSVC)
+#elif defined(COMPILER_MSVC) && !defined(OS_WIN)
 inline size_t hash_value(const ::brpc::ServerId& tagged_id) {
     return hash_value(tagged_id.tag) * 101 + tagged_id.id;
 }

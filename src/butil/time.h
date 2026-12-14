@@ -215,7 +215,9 @@ inline int64_t monotonic_time_s() {
 
 namespace detail {
 inline uint64_t clock_cycles() {
-#if defined(__x86_64__) || defined(__amd64__)
+#if defined(OS_WIN)
+    return __rdtsc();
+#elif defined(__x86_64__) || defined(__amd64__)
     unsigned int lo = 0;
     unsigned int hi = 0;
     // We cannot use "=A", since this would use %rax on x86_64

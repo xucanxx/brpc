@@ -22,7 +22,22 @@
 #include "butil/build_config.h"
 #include <pthread.h>
 
-#if defined(OS_MACOSX)
+// MSVC has no __BEGIN_DECLS/__END_DECLS (a glibc/BSD extension), and
+// butil/win32/pthread.h undefines the fallback it defines for itself.
+#ifndef __BEGIN_DECLS
+#define __BEGIN_DECLS
+#define __END_DECLS
+#define BUTIL_COMPAT_DEFINED_DECLS_MACROS 1
+#endif
+
+#if defined(OS_WIN)
+
+// pthread_spinlock_t and the pthread_spin_* family are provided by
+// butil/win32/pthread.h on top of SRWLOCK, so nothing extra is needed here.
+#include "butil/win32/butil_win_port.h"
+#include <stdint.h>
+
+#elif defined(OS_MACOSX)
 
 #include <sys/cdefs.h>
 #include <stdint.h>
@@ -81,11 +96,19 @@ inline uint64_t pthread_numeric_id() {
         return id;
     }
     return -1;
+#elif defined(OS_WIN)
+    return ::GetCurrentThreadId();
 #else
     return pthread_self();
 #endif
 }
 
 __END_DECLS
+
+#ifdef BUTIL_COMPAT_DEFINED_DECLS_MACROS
+#undef __BEGIN_DECLS
+#undef __END_DECLS
+#undef BUTIL_COMPAT_DEFINED_DECLS_MACROS
+#endif
 
 #endif // BUTIL_COMPAT_H

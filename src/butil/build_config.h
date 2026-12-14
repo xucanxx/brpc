@@ -79,8 +79,8 @@
 #define OS_POSIX 1
 #endif
 
-// Use tcmalloc
-#if (defined(OS_WIN) || defined(OS_LINUX) || defined(OS_ANDROID)) && \
+// tcmalloc is not available on Windows.
+#if (defined(OS_LINUX) || defined(OS_ANDROID)) && \
     !defined(NO_TCMALLOC)
 #define USE_TCMALLOC 1
 #endif
@@ -180,7 +180,10 @@
 #define BUTIL_STRING16_ITERATOR_IS_CHAR16_POINTER
 #endif
 
-#if defined(__GXX_EXPERIMENTAL_CXX0X__) || __cplusplus >= 201103L
+// MSVC reports __cplusplus as 199711L unless /Zc:__cplusplus is given, so
+// detect the compiler version instead.
+#if defined(__GXX_EXPERIMENTAL_CXX0X__) || __cplusplus >= 201103L || \
+    (defined(COMPILER_MSVC) && _MSC_VER >= 1900)
 #define BUTIL_CXX11_ENABLED 1
 #endif
 
@@ -188,6 +191,8 @@
 #define nullptr NULL
 #endif
 
+#if !defined(OS_WIN)
 #define HAVE_DLADDR
+#endif
 
 #endif  // BUTIL_BUILD_CONFIG_H_

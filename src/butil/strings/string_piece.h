@@ -499,7 +499,7 @@ inline char back_char_or_0(const std::string& s) { return s.empty() ? '\0' : s[s
   return result;                                                        \
 
 namespace BUTIL_HASH_NAMESPACE {
-#if defined(COMPILER_GCC)
+#if defined(COMPILER_GCC) || defined(OS_WIN)
 
 template<>
 struct hash<butil::StringPiece> {

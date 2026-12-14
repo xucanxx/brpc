@@ -230,13 +230,13 @@ namespace BUTIL_HASH_NAMESPACE {
 // Implement methods for hashing a pair of integers, so they can be used as
 // keys in STL containers.
 
-#if defined(COMPILER_MSVC)
+#if defined(COMPILER_MSVC) && !defined(OS_WIN)
 
 inline std::size_t hash_value(const butil::EndPoint& ep) {
     return butil::HashPair(butil::ip2int(ep.ip), ep.port);
 }
 
-#elif defined(COMPILER_GCC)
+#elif defined(COMPILER_GCC) || defined(OS_WIN)
 template <>
 struct hash<butil::EndPoint> {
     std::size_t operator()(const butil::EndPoint& ep) const {

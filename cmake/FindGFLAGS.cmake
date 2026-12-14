@@ -15,16 +15,32 @@
 
 set(_gflags_ORIG_CMAKE_FIND_LIBRARY_SUFFIXES ${CMAKE_FIND_LIBRARY_SUFFIXES})
 
+# Prefer the CMake package provided by vcpkg/Conan, which resolves the correct
+# static/shared library name without guessing suffixes.
+if(WIN32)
+  find_package(gflags CONFIG QUIET)
+  if(gflags_FOUND)
+    get_target_property(GFLAGS_INCLUDE_PATH gflags::gflags INTERFACE_INCLUDE_DIRECTORIES)
+    set(GFLAGS_LIBRARY gflags::gflags)
+    set(GFLAGS_FOUND TRUE)
+    if(NOT GFLAGS_FIND_QUIETLY)
+      message(STATUS "Found gflags (config): ${GFLAGS_LIBRARY}")
+    endif()
+    set(CMAKE_FIND_LIBRARY_SUFFIXES ${_gflags_ORIG_CMAKE_FIND_LIBRARY_SUFFIXES})
+    return()
+  endif()
+endif()
+
 find_path(GFLAGS_INCLUDE_PATH gflags/gflags.h)
 
-if (GFLAGS_STATIC)
+if (GFLAGS_STATIC OR WIN32)
   if (WIN32)
     set(CMAKE_FIND_LIBRARY_SUFFIXES .lib ${CMAKE_FIND_LIBRARY_SUFFIXES})
   else (WIN32)
     set(CMAKE_FIND_LIBRARY_SUFFIXES .a ${CMAKE_FIND_LIBRARY_SUFFIXES})
   endif (WIN32)
-endif (GFLAGS_STATIC)
-find_library(GFLAGS_LIBRARY NAMES gflags libgflags)
+endif (GFLAGS_STATIC OR WIN32)
+find_library(GFLAGS_LIBRARY NAMES gflags libgflags gflags_static libgflags_static)
 if(GFLAGS_INCLUDE_PATH AND GFLAGS_LIBRARY)
   set(GFLAGS_FOUND TRUE)
 endif(GFLAGS_INCLUDE_PATH AND GFLAGS_LIBRARY)

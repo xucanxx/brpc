@@ -1,0 +1,16 @@
+#ifndef  BUTIL_CONFIG_H
+#define  BUTIL_CONFIG_H
+
+#ifdef BRPC_WITH_GLOG
+#undef BRPC_WITH_GLOG
+#endif
+/* #undef BRPC_WITH_GLOG */
+
+#define BRPC_WITH_FLATBUFFERS 0
+
+#ifdef BUTIL_USE_CPU_FREQUENCY
+#undef BUTIL_USE_CPU_FREQUENCY
+#endif
+/* #undef BUTIL_USE_CPU_FREQUENCY */
+
+#endif  // BUTIL_CONFIG_H
