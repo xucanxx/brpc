@@ -20,9 +20,20 @@
 
 #include "butil/build_config.h"
 
+#if defined(_MSC_VER)
+#include <intrin.h>   // _mm_pause, _ReadWriteBarrier
+#endif
+
 // Pause instruction to prevent excess processor bus usage, only works in GCC
 #ifndef cpu_relax
-#if defined(ARCH_CPU_ARM64)
+#if defined(_MSC_VER)
+// MSVC has no inline-assembly expression form; the pause hint is an intrinsic.
+#if defined(_M_ARM64)
+# define cpu_relax() __yield()
+#else
+# define cpu_relax() _mm_pause()
+#endif
+#elif defined(ARCH_CPU_ARM64)
 # define cpu_relax() asm volatile("isb\n": : :"memory")
 #elif defined(ARCH_CPU_ARM_FAMILY)
 # define cpu_relax() asm volatile("yield\n": : :"memory")
@@ -44,7 +55,11 @@
 
 // Compile read-write barrier
 #ifndef barrier
+#if defined(_MSC_VER)
+#define barrier() _ReadWriteBarrier()
+#else
 #define barrier() asm volatile("": : :"memory")
+#endif
 #endif // barrier
 
 #endif // BUTIL_PROCESSOR_H

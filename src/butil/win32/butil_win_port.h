@@ -49,6 +49,13 @@
 #define NOMINMAX
 #endif
 
+// butil/containers/stack_container.h still names std::allocator<T>::pointer,
+// which C++17 deprecated. brpc targets C++17 on MSVC, so silence the warning
+// rather than fork the Chromium-derived container. Must precede <memory>.
+#ifndef _SILENCE_CXX17_OLD_ALLOCATOR_MEMBERS_DEPRECATION_WARNING
+#define _SILENCE_CXX17_OLD_ALLOCATOR_MEMBERS_DEPRECATION_WARNING
+#endif
+
 // ---------------------------------------------------------------------------
 // 1. System headers. winsock2.h must precede windows.h.
 // ---------------------------------------------------------------------------
@@ -110,6 +117,37 @@
 #undef CreateFile
 #endif
 
+// glibc <sys/cdefs.h> macros that brpc headers rely on arriving transitively.
+// Every bthread/butil public header opens with __BEGIN_DECLS and closes with
+// __END_DECLS. Those functions are defined in .cpp files inside `extern "C"`,
+// so the declarations must carry C linkage too or MSVC rejects the definition
+// with C2732 (linkage specification conflict).
+#ifndef __BEGIN_DECLS
+#ifdef __cplusplus
+#define __BEGIN_DECLS extern "C" {
+#else
+#define __BEGIN_DECLS
+#endif
+#endif
+#ifndef __END_DECLS
+#ifdef __cplusplus
+#define __END_DECLS }
+#else
+#define __END_DECLS
+#endif
+#endif
+
+// GCC attribute syntax. brpc uses __attribute__((noinline)), ((unused)),
+// ((format)), ((aligned)) and ((deprecated)) on declarations that must keep
+// their signatures. MSVC expresses the same intent with __declspec, which
+// butil/compiler_specific.h already applies where it matters, so a blanket
+// no-op expansion is correct for the remaining declaration-only uses. This is
+// intentionally not the other way round (mapping __declspec onto
+// __attribute__) so that system headers stay untouched.
+#ifndef __attribute__
+#define __attribute__(x)
+#endif
+
 // ---------------------------------------------------------------------------
 // 3. Types the UCRT does not define.
 // ---------------------------------------------------------------------------
@@ -163,6 +201,69 @@ typedef unsigned short sa_family_t;
 #ifndef _CLOCKID_T_DEFINED
 typedef int clockid_t;
 #define _CLOCKID_T_DEFINED
+#endif
+
+// ---------------------------------------------------------------------------
+// 3b. GCC compiler builtins used by portable brpc headers and inline
+//     templates. Mapping them here lets every call site keep its original
+//     spelling instead of sprinkling #ifdef over shared code.
+// ---------------------------------------------------------------------------
+#ifndef __builtin_expect
+#define __builtin_expect(exp, c) (exp)
+#endif
+
+#ifndef __builtin_unreachable
+#define __builtin_unreachable() __assume(0)
+#endif
+
+#ifndef __builtin_offsetof
+// MSVC supports __builtin_offsetof natively (VS2019 16.8+); only older
+// compilers need the emulation, which would break constexpr uses such as
+// `static constexpr size_t n = offsetof(T, m)` in abseil.
+#if !defined(_MSC_VER)
+#define __builtin_offsetof(type, member) ((size_t)&(((type*)0)->member))
+#endif
+#endif
+
+// GNU spells the alignment operator with a trailing dunder run; MSVC uses the
+// C++11 keyword form.
+#ifndef __alignof__
+#define __alignof__ __alignof
+#endif
+
+#ifndef __builtin_memcpy
+#define __builtin_memcpy memcpy
+#endif
+
+// Bit-manipulation builtins map onto the <intrin.h> scan intrinsics. Note that
+// `unsigned long` is 32-bit on Windows even on x64, so these operate on 32 bits
+// just like the GCC originals do on LP64 targets' `unsigned int` variety.
+static __inline int butil_win_builtin_ctz(unsigned int x) {
+    unsigned long idx;
+    _BitScanForward(&idx, x);
+    return (int)idx;
+}
+
+static __inline int butil_win_builtin_clz(unsigned int x) {
+    unsigned long idx;
+    _BitScanReverse(&idx, x);
+    return 31 - (int)idx;
+}
+
+#ifndef __builtin_ctz
+#define __builtin_ctz(x) butil_win_builtin_ctz((unsigned int)(x))
+#endif
+
+#ifndef __builtin_ctzl
+#define __builtin_ctzl(x) butil_win_builtin_ctz((unsigned int)(x))
+#endif
+
+#ifndef __builtin_clz
+#define __builtin_clz(x) butil_win_builtin_clz((unsigned int)(x))
+#endif
+
+#ifndef __builtin_popcount
+#define __builtin_popcount(x) __popcnt((unsigned int)(x))
 #endif
 
 // ---------------------------------------------------------------------------

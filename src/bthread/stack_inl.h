@@ -138,7 +138,9 @@ template <typename StackClass> struct StackFactory {
         ~Wrapper() {
             // A trimmed stack has no context but still owns its mapping.
             if (storage.bottom) {
-                context = nullptr;
+                // On Windows the continuation owns a fiber that has to be
+                // deleted explicitly; elsewhere this only nulls the pointer.
+                bthread_destroy_fcontext(&context);
                 // Unpoison to avoid affecting other allocator.
                 BTHREAD_ASAN_UNPOISON_MEMORY_REGION(storage);
                 deallocate_stack_storage(&storage);

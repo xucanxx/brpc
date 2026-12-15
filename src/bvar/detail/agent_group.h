@@ -145,8 +145,8 @@ public:
         }
         const size_t block_id = (size_t)id / ELEMENTS_PER_BLOCK; 
         if (block_id >= blocks->size()) {
-            // The 32ul avoid pointless small resizes.
-            blocks->resize(std::max(block_id + 1, 32ul));
+            // The 32 avoid pointless small resizes.
+            blocks->resize(std::max(block_id + 1, static_cast<size_t>(32)));
         }
         ThreadBlock* tb = (*blocks)[block_id];
         if (tb == nullptr) {

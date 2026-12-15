@@ -140,6 +140,12 @@ if(MSVC)
         __STDC_FORMAT_MACROS
         __STDC_LIMIT_MACROS
         __STDC_CONSTANT_MACROS
+        # bthread hooks the system pthread mutex API; Windows uses SRWLOCK
+        # wrappers from butil/win32/pthread.h instead.
+        NO_PTHREAD_MUTEX_HOOK
+    )
+    list(APPEND BRPC_COMMON_INCLUDE_DIRS
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/butil/win32
     )
 else()
     list(APPEND BRPC_COMMON_DEFINITIONS
@@ -168,6 +174,7 @@ if(MSVC)
         /W3
         /EHsc
         /utf-8
+        /Zc:__cplusplus
         /bigobj
         /MP
         /wd4100  # unreferenced formal parameter

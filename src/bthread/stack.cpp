@@ -62,6 +62,37 @@ static int64_t get_stack_count(void*) {
 static bvar::PassiveStatus<int64_t> bvar_stack_count(
     "bthread_stack_count", get_stack_count, nullptr);
 
+#if defined(OS_WIN)
+// Stored in StackStorage::bottom when the continuation owns its own fiber
+// stack, which is the case on Windows (see bthread/context_win.cpp).
+static char s_fiber_storage_marker;
+
+int allocate_stack_storage(StackStorage* s, int stacksize_in, int) {
+    const int PAGESIZE = getpagesize();
+    const int MIN_STACKSIZE = PAGESIZE * 2;
+    const int stacksize =
+        (std::max(stacksize_in, MIN_STACKSIZE) + PAGESIZE - 1) & ~(PAGESIZE - 1);
+    // Only the size is recorded: the fiber allocated by bthread_make_fcontext()
+    // owns the memory and a non-null bottom marks that this storage owns a
+    // continuation, which Wrapper::~Wrapper() relies on.
+    s_stack_count.fetch_add(1, butil::memory_order_relaxed);
+    s->bottom = &s_fiber_storage_marker;
+    s->stacksize = stacksize;
+    s->guardsize = 0;
+    s->valgrind_stack_id = 0;
+    return 0;
+}
+
+void deallocate_stack_storage(StackStorage* s) {
+    // The fiber stack was already released by bthread_destroy_fcontext().
+    if (s->bottom == &s_fiber_storage_marker) {
+        s->bottom = nullptr;
+        s_stack_count.fetch_sub(1, butil::memory_order_relaxed);
+    }
+}
+
+#else  // !defined(OS_WIN)
+
 int allocate_stack_storage(StackStorage* s, int stacksize_in, int guardsize_in) {
     const static int PAGESIZE = getpagesize();
     const int PAGESIZE_M1 = PAGESIZE - 1;
@@ -154,6 +185,8 @@ void deallocate_stack_storage(StackStorage* s) {
         munmap((char*)s->bottom - memsize, memsize);
     }
 }
+
+#endif  // defined(OS_WIN)
 
 int* SmallStackClass::stack_size_flag = &FLAGS_stack_size_small;
 int* NormalStackClass::stack_size_flag = &FLAGS_stack_size_normal;

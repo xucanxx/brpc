@@ -130,7 +130,7 @@ public:
     struct GlobalFreeChunk {
         int64_t push_us;
         size_t nfree;
-        T* ptrs[0];
+        T* ptrs[1];
     };
     typedef typename ObjectPoolBlockItemNum<T>::BlockItem BlockItem;
 
@@ -188,8 +188,9 @@ public:
         // We need following macro to construct T with different CTOR_ARGS
         // which may include parenthesis because when T is POD, "new T()"
         // and "new T" are different: former one sets all fields to 0 which
-        // we don't want.
-#define BAIDU_OBJECT_POOL_GET(CTOR_ARGS)                                \
+        // we don't want. Variadic so that the argument-less form used by
+        // get() does not trip MSVC's C4003.
+#define BAIDU_OBJECT_POOL_GET(...)                                      \
         /* Fetch local free ptr */                                      \
         if (_cur_free.nfree) {                                          \
             BAIDU_OBJECT_POOL_FREE_ITEM_NUM_SUB1;                       \
@@ -209,7 +210,7 @@ public:
                 _cur_block->nitem.load(butil::memory_order_relaxed);    \
             if (nitem < BLOCK_NITEM) {                                  \
                 auto item = _cur_block->items + nitem;                  \
-                obj = new (item->void_data()) T CTOR_ARGS;              \
+                obj = new (item->void_data()) T __VA_ARGS__;              \
                 if (!ObjectPoolValidator<T>::validate(obj)) {           \
                     obj->~T();                                          \
                     return nullptr;                                     \
@@ -227,7 +228,7 @@ public:
             const size_t nitem =                                        \
                 _cur_block->nitem.load(butil::memory_order_relaxed);    \
             auto item = _cur_block->items + nitem;                      \
-            obj = new (item->void_data()) T CTOR_ARGS;                  \
+            obj = new (item->void_data()) T __VA_ARGS__;                  \
             if (!ObjectPoolValidator<T>::validate(obj)) {               \
                 obj->~T();                                              \
                 return nullptr;                                            \

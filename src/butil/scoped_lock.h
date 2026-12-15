@@ -148,7 +148,11 @@ private:
 
 #endif // !defined(BUTIL_CXX11_ENABLED)
 
-#if defined(OS_POSIX)
+// Windows provides the pthread_mutex_t/pthread_spinlock_t API through the
+// compatibility layer in butil/win32/pthread.h, so the specialisations below
+// apply there as well. Without them std::lock_guard falls back to the primary
+// template, which expects a .lock()/.unlock() member that SRWLOCK lacks.
+#if defined(OS_POSIX) || defined(OS_WIN)
 
 template<> class lock_guard<pthread_mutex_t> {
 public:

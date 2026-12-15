@@ -152,8 +152,9 @@ inline int64_t timespec_to_seconds(const timespec& ts) {
 
 inline timespec nanoseconds_to_timespec(int64_t ns) {
     timespec ts;
-    ts.tv_sec = ns / 1000000000L;
-    ts.tv_nsec = ns - ts.tv_sec * 1000000000L;
+    ts.tv_sec = static_cast<decltype(ts.tv_sec)>(ns / 1000000000L);
+    ts.tv_nsec = static_cast<decltype(ts.tv_nsec)>(
+        ns - static_cast<int64_t>(ts.tv_sec) * 1000000000L);
     return ts;
 }
 
@@ -188,8 +189,9 @@ inline int64_t timeval_to_seconds(const timeval& tv) {
 
 inline timeval microseconds_to_timeval(int64_t us) {
     timeval tv;
-    tv.tv_sec = us / 1000000L;
-    tv.tv_usec = us - tv.tv_sec * 1000000L;
+    tv.tv_sec = static_cast<decltype(tv.tv_sec)>(us / 1000000L);
+    tv.tv_usec = static_cast<decltype(tv.tv_usec)>(
+        us - static_cast<int64_t>(tv.tv_sec) * 1000000L);
     return tv;
 }
 

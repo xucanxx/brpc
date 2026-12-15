@@ -234,7 +234,7 @@ void ContentionProfiler::flush_to_disk(bool ending) {
     }
     // Write _disk_buf into _filename
     butil::File::Error error;
-    butil::FilePath path(_filename);
+    butil::FilePath path(butil::FilePath::FromUTF8Unsafe(_filename));
     butil::FilePath dir = path.DirName();
     if (!butil::CreateDirectoryAndGetError(dir, &error)) {
         LOG(ERROR) << "Fail to create directory=`" << dir.value()

@@ -20,6 +20,7 @@
 
 #include "butil/build_config.h"
 #if defined(OS_WIN)
+#include "butil/win32/butil_win_port.h"
 #include <windows.h>
 #elif defined(OS_POSIX)
 #include <pthread.h>
@@ -95,10 +96,35 @@ public:
 #endif
     }
 
-#if HAS_PTHREAD_MUTEX_TIMEDLOCK
-    bool timed_lock(const struct timespec* abstime) {
+#if defined(OS_WIN)
+  // CRITICAL_SECTION has no timed acquire, so poll it until the absolute
+  // CLOCK_REALTIME deadline in |abstime| passes.
+  bool timed_lock(const struct timespec* abstime) {
+        if (nullptr == abstime) {
+            lock();
+            return true;
+        }
+        for (;;) {
+            if (::TryEnterCriticalSection(&_native_handle)) {
+                return true;
+            }
+            struct timespec now;
+            if (::clock_gettime(CLOCK_REALTIME, &now) != 0) {
+                return false;
+            }
+            const int64_t remaining_us =
+                (static_cast<int64_t>(abstime->tv_sec) - now.tv_sec) * 1000000L +
+                (abstime->tv_nsec - now.tv_nsec) / 1000L;
+            if (remaining_us <= 0) {
+                return (::TryEnterCriticalSection(&_native_handle) != FALSE);
+            }
+            ::Sleep(remaining_us > 1000 ? 1 : 0);
+        }
+  }
+#elif HAS_PTHREAD_MUTEX_TIMEDLOCK
+  bool timed_lock(const struct timespec* abstime) {
         return pthread_mutex_timedlock(&_native_handle, abstime) == 0;
-    }
+  }
 #endif // HAS_PTHREAD_MUTEX_TIMEDLOCK
 
     // Returns the underlying implementation-defined native handle object.

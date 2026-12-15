@@ -366,9 +366,26 @@ enum LinkerInitialized { LINKER_INITIALIZED };
 // type:    the type of the container struct this is embedded in.
 // member:  the name of the member within the struct.
 #ifndef container_of
-# define container_of(ptr, type, member) ({                             \
+# if defined(_MSC_VER) && defined(__cplusplus)
+namespace butil {
+namespace internal {
+// MSVC has no GNU statement expression, so the type check that __mptr provides
+// is done by the pointer-to-member parameter instead.
+template <typename T, typename M>
+inline T* container_of_impl(M* ptr, M T::* member) {
+    return reinterpret_cast<T*>(reinterpret_cast<char*>(ptr) -
+                                reinterpret_cast<size_t>(
+                                    &(reinterpret_cast<T*>(0)->*member)));
+}
+}  // namespace internal
+}  // namespace butil
+#  define container_of(ptr, type, member) \
+    ::butil::internal::container_of_impl((ptr), &type::member)
+# else
+#  define container_of(ptr, type, member) ({                             \
             const BAIDU_TYPEOF( ((type *)0)->member ) *__mptr = (ptr);  \
             (type *)( (char *)__mptr - offsetof(type,member) );})
+# endif
 #endif
 
 // DEFINE_SMALL_ARRAY(MyType, my_array, size, 64);
@@ -385,28 +402,9 @@ template <typename T> struct ArrayDeleter {
     ~ArrayDeleter() { delete[] arr; }
     T* arr;
 };
-}}
 
-// Many versions of clang does not support variable-length array with non-pod
-// types, have to implement the macro differently.
-#if !defined(__clang__)
-# define DEFINE_SMALL_ARRAY(Tp, name, size, maxsize)                    \
-    Tp* name = 0;                                                       \
-    const unsigned name##_size = (size);                                \
-    const unsigned name##_stack_array_size = (name##_size <= (maxsize) ? name##_size : 0); \
-    Tp name##_stack_array[name##_stack_array_size];                     \
-    ::butil::internal::ArrayDeleter<Tp> name##_array_deleter;            \
-    if (name##_stack_array_size) {                                      \
-        name = name##_stack_array;                                      \
-    } else {                                                            \
-        name = new (::std::nothrow) Tp[name##_size];                    \
-        name##_array_deleter.arr = name;                                \
-    }
-#else
-// This implementation works for GCC as well, however it needs extra 16 bytes
-// for ArrayCtorDtor.
-namespace butil {
-namespace internal {
+// Used by the clang and MSVC branches below, which build the elements
+// explicitly inside a raw buffer instead of relying on a VLA of T.
 template <typename T> struct ArrayCtorDtor {
     ArrayCtorDtor(void* arr, unsigned size) : _arr((T*)arr), _size(size) {
         for (unsigned i = 0; i < size; ++i) { new (_arr + i) T; }
@@ -419,6 +417,43 @@ private:
     unsigned _size;
 };
 }}
+
+// Many versions of clang does not support variable-length array with non-pod
+// types, have to implement the macro differently.
+#if !defined(__clang__) && !defined(_MSC_VER)
+# define DEFINE_SMALL_ARRAY(Tp, name, size, maxsize)                    \
+    Tp* name = 0;                                                       \
+    const unsigned name##_size = (size);                                \
+    const unsigned name##_stack_array_size = (name##_size <= (maxsize) ? name##_size : 0); \
+    Tp name##_stack_array[name##_stack_array_size];                     \
+    ::butil::internal::ArrayDeleter<Tp> name##_array_deleter;            \
+    if (name##_stack_array_size) {                                      \
+        name = name##_stack_array;                                      \
+    } else {                                                            \
+        name = new (::std::nothrow) Tp[name##_size];                    \
+        name##_array_deleter.arr = name;                                \
+    }
+#elif defined(_MSC_VER)
+// MSVC has no variable-length arrays, so the stack buffer comes from _alloca
+// and the elements are constructed/destroyed explicitly, as the clang branch
+// below does.
+# define DEFINE_SMALL_ARRAY(Tp, name, size, maxsize)                    \
+    Tp* name = 0;                                                       \
+    const unsigned name##_size = (size);                                \
+    const unsigned name##_stack_array_size = (name##_size <= (maxsize) ? name##_size : 0); \
+    char* name##_stack_array = name##_stack_array_size                  \
+        ? (char*)_alloca(sizeof(Tp) * name##_stack_array_size) : 0;      \
+    ::butil::internal::ArrayDeleter<char> name##_array_deleter;          \
+    if (name##_stack_array) {                                            \
+        name = (Tp*)name##_stack_array;                                  \
+    } else {                                                             \
+        name = (Tp*)new (::std::nothrow) char[sizeof(Tp) * name##_size]; \
+        name##_array_deleter.arr = (char*)name;                          \
+    }                                                                    \
+    const ::butil::internal::ArrayCtorDtor<Tp> name##_array_ctor_dtor(name, name##_size);
+#else
+// This implementation works for GCC as well, however it needs extra 16 bytes
+// for ArrayCtorDtor.
 # define DEFINE_SMALL_ARRAY(Tp, name, size, maxsize)                    \
     Tp* name = 0;                                                       \
     const unsigned name##_size = (size);                                \

@@ -73,6 +73,13 @@
 
 #endif
 
+// MSVC has no inline assembly for this purpose, the continuation is provided
+// by the Windows Fiber API instead (see context_win.cpp).
+#if defined(_MSC_VER)
+  #define BTHREAD_CONTEXT_PLATFORM_windows_msvc
+  #define BTHREAD_CONTEXT_CALL_CONVENTION __cdecl
+#endif
+
 #if defined(_WIN32_WCE)
 typedef int intptr_t;
 #endif
@@ -88,6 +95,18 @@ bthread_jump_fcontext(bthread_fcontext_t * ofc, bthread_fcontext_t nfc,
                       intptr_t vp, bool preserve_fpu = false);
 bthread_fcontext_t BTHREAD_CONTEXT_CALL_CONVENTION
 bthread_make_fcontext(void* sp, size_t size, void (* fn)( intptr_t));
+
+// Releases a continuation created by bthread_make_fcontext() and nulls it.
+// Must not be called for the currently running continuation. On most platforms
+// the continuation lives inside the stack memory itself, so forgetting it is
+// enough; Windows Fibers own a kernel object that has to be deleted.
+#if defined(BTHREAD_CONTEXT_PLATFORM_windows_msvc)
+void BTHREAD_CONTEXT_CALL_CONVENTION
+bthread_destroy_fcontext(bthread_fcontext_t* fc);
+#else
+inline void BTHREAD_CONTEXT_CALL_CONVENTION
+bthread_destroy_fcontext(bthread_fcontext_t* fc) { *fc = nullptr; }
+#endif
 
 #ifdef __cplusplus
 };

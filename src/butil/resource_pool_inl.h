@@ -167,7 +167,9 @@ public:
         // which may include parenthesis because when T is POD, "new T()"
         // and "new T" are different: former one sets all fields to 0 which
         // we don't want.
-#define BAIDU_RESOURCE_POOL_GET(CTOR_ARGS)                                  \
+        // Variadic so that the argument-less form used by get() does not trip
+        // MSVC's C4003.
+#define BAIDU_RESOURCE_POOL_GET(...)                                        \
         /* Fetch local free id */                                           \
         if (_cur_free.nfree) {                                              \
             const ResourceId<T> free_id = _cur_free.ids[--_cur_free.nfree]; \
@@ -192,7 +194,7 @@ public:
             if (nitem < BLOCK_NITEM) {                                      \
                 id->value = _cur_block_index * BLOCK_NITEM + nitem;         \
                 auto item = _cur_block->items + nitem;                      \
-                p = new (item->void_data()) T CTOR_ARGS;                    \
+                p = new (item->void_data()) T __VA_ARGS__;                    \
                 if (!ResourcePoolValidator<T>::validate(p)) {               \
                     p->~T();                                                \
                     return nullptr;                                         \
@@ -207,7 +209,7 @@ public:
             const size_t nitem = _cur_block->nitem.load(butil::memory_order_relaxed); \
             id->value = _cur_block_index * BLOCK_NITEM + nitem;             \
             auto item = _cur_block->items + nitem;                          \
-            p = new (item->void_data()) T CTOR_ARGS;                        \
+            p = new (item->void_data()) T __VA_ARGS__;                        \
             if (!ResourcePoolValidator<T>::validate(p)) {                   \
                 p->~T();                                                    \
                 return nullptr;                                                \

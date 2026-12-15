@@ -21,7 +21,10 @@
 
 #include "butil/compat.h"
 #include <new>                                   // std::nothrow
+#include <vector>
+#if !defined(OS_WIN)
 #include <sys/poll.h>                            // poll()
+#endif
 #if defined(OS_MACOSX)
 #include <sys/types.h>                           // struct kevent
 #include <sys/event.h>                           // kevent(), kqueue()
@@ -111,9 +114,89 @@ class EpollThread {
 public:
     EpollThread()
         : _epfd(-1)
+#if defined(OS_WIN)
+        , _wake_w(-1)
+#endif
         , _stop(false)
         , _tid(0) {
     }
+
+#if defined(OS_WIN)
+    // Windows has no epoll, so interest sets are tracked here and pumped by a
+    // WSAPoll loop. A loopback UDP socket pair wakes WSAPoll whenever the set
+    // changes or the thread is asked to stop.
+    int create_wakeup_pair() {
+        SOCKET r = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (r == INVALID_SOCKET) {
+            return -1;
+        }
+        sockaddr_in addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        if (::bind(r, (const sockaddr*)&addr, sizeof(addr)) != 0) {
+            ::closesocket(r);
+            return -1;
+        }
+        int addr_len = sizeof(addr);
+        if (::getsockname(r, (sockaddr*)&addr, &addr_len) != 0) {
+            ::closesocket(r);
+            return -1;
+        }
+        SOCKET w = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (w == INVALID_SOCKET) {
+            ::closesocket(r);
+            return -1;
+        }
+        if (::connect(w, (const sockaddr*)&addr, sizeof(addr)) != 0) {
+            ::closesocket(r);
+            ::closesocket(w);
+            return -1;
+        }
+        _wake_w = (int)w;
+        return (int)r;
+    }
+
+    void wake() {
+        if (_wake_w < 0) {
+            return;
+        }
+        const char c = 'w';
+        ::send((SOCKET)_wake_w, &c, 1, 0);
+    }
+
+    void watch(int fd, unsigned events, EpollButex* butex) {
+        _watch_mutex.lock();
+        size_t i = 0;
+        for (; i < _watch_items.size(); ++i) {
+            if (_watch_items[i].fd == fd) {
+                _watch_items[i].events = events;
+                _watch_items[i].butex = butex;
+                _watch_items[i].armed = true;
+                break;
+            }
+        }
+        if (i == _watch_items.size()) {
+            WatchItem item = { fd, events, butex, true };
+            _watch_items.push_back(item);
+        }
+        _watch_mutex.unlock();
+        wake();
+    }
+
+    void unwatch(int fd) {
+        _watch_mutex.lock();
+        for (size_t i = 0; i < _watch_items.size(); ++i) {
+            if (_watch_items[i].fd == fd) {
+                _watch_items.erase(_watch_items.begin() + i);
+                break;
+            }
+        }
+        _watch_mutex.unlock();
+        wake();
+    }
+#endif // OS_WIN
 
     int start(int epoll_size) {
         if (started()) {
@@ -129,6 +212,8 @@ public:
         _epfd = epoll_create(epoll_size);
 #elif defined(OS_MACOSX)
         _epfd = kqueue();
+#elif defined(OS_WIN)
+        _epfd = create_wakeup_pair();
 #endif
         _start_mutex.unlock();
         if (_epfd < 0) {
@@ -180,6 +265,9 @@ public:
         // Visibility of _stop: constant EPOLLOUT forces epoll_wait to see
         // _stop (to be true) finally.
         _stop = true;
+#if defined(OS_WIN)
+        wake();
+#else
         int closing_epoll_pipe[2];
         if (pipe(closing_epoll_pipe)) {
             PLOG(FATAL) << "Fail to create closing_epoll_pipe";
@@ -199,14 +287,22 @@ public:
                         << saved_epfd;
             return -1;
         }
+#endif
 
         const int rc = bthread_join(_tid, nullptr);
         if (rc) {
             LOG(FATAL) << "Fail to join EpollThread, " << berror(rc);
             return -1;
         }
+#if defined(OS_WIN)
+        if (_wake_w >= 0) {
+            close(_wake_w);
+            _wake_w = -1;
+        }
+#else
         close(closing_epoll_pipe[0]);
         close(closing_epoll_pipe[1]);
+#endif
         close(saved_epfd);
         return 0;
     }
@@ -273,6 +369,8 @@ public:
             PLOG(FATAL) << "Fail to add fd=" << fd << " into kqueuefd=" << _epfd;
             return -1;
         }
+#elif defined(OS_WIN)
+        watch(fd, events, butex);
 #endif
         while (butex->load(butil::memory_order_relaxed) == expected_val) {
             if (butex_wait(butex, expected_val, abstime) < 0 &&
@@ -313,6 +411,8 @@ public:
         kevent(_epfd, &evt, 1, nullptr, 0, nullptr);
         EV_SET(&evt, fd, EVFILT_READ, EV_DELETE, 0, 0, nullptr);
         kevent(_epfd, &evt, 1, nullptr, 0, nullptr);
+#elif defined(OS_WIN)
+        unwatch(fd);
 #endif
         const int rc = close(fd);
         pbutex->exchange(butex, butil::memory_order_relaxed);
@@ -328,6 +428,9 @@ private:
         return static_cast<EpollThread*>(arg)->run();
     }
 
+#if defined(OS_WIN)
+    void* run();
+#else
     void* run() {
         const int initial_epfd = _epfd;
         const size_t MAX_EVENTS = 32;
@@ -402,12 +505,96 @@ private:
                    << initial_epfd << ") is about to stop";
         return nullptr;
     }
+#endif
 
     int _epfd;
     bool _stop;
     bthread_t _tid;
     butil::Mutex _start_mutex;
+#if defined(OS_WIN)
+    int _wake_w;
+    butil::Mutex _watch_mutex;
+    struct WatchItem {
+        int fd;
+        unsigned events;
+        EpollButex* butex;
+        bool armed;
+    };
+    std::vector<WatchItem> _watch_items;
+#endif
 };
+
+#if defined(OS_WIN)
+void* EpollThread::run() {
+    const int initial_epfd = _epfd;
+    std::vector<struct pollfd> pfds;
+    while (!_stop) {
+        pfds.clear();
+        struct pollfd wake_pfd;
+        wake_pfd.fd = _epfd;
+        wake_pfd.events = POLLIN;
+        wake_pfd.revents = 0;
+        pfds.push_back(wake_pfd);
+        {
+            BAIDU_SCOPED_LOCK(_watch_mutex);
+            for (size_t i = 0; i < _watch_items.size(); ++i) {
+                if (!_watch_items[i].armed) {
+                    continue;
+                }
+                struct pollfd pfd;
+                pfd.fd = _watch_items[i].fd;
+                pfd.events = static_cast<short>(_watch_items[i].events);
+                pfd.revents = 0;
+                pfds.push_back(pfd);
+            }
+        }
+        const int n = ::poll(&pfds[0], static_cast<int>(pfds.size()), 100);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            PLOG(INFO) << "Fail to poll epfd=" << initial_epfd;
+            break;
+        }
+        if (n == 0) {
+            continue;
+        }
+        if (pfds[0].revents & POLLIN) {
+            char buf[64];
+            while (::recv(_epfd, buf, sizeof(buf), 0) > 0) {
+            }
+        }
+        std::vector<EpollButex*> ready;
+        {
+            BAIDU_SCOPED_LOCK(_watch_mutex);
+            for (size_t i = 0; i < _watch_items.size(); ++i) {
+                WatchItem& item = _watch_items[i];
+                if (!item.armed) {
+                    continue;
+                }
+                for (size_t j = 1; j < pfds.size(); ++j) {
+                    if (pfds[j].fd == item.fd && pfds[j].revents != 0 &&
+                        (item.events & pfds[j].revents) != 0) {
+                        item.armed = false;
+                        ready.push_back(item.butex);
+                        break;
+                    }
+                }
+            }
+        }
+        for (size_t i = 0; i < ready.size(); ++i) {
+            EpollButex* butex = ready[i];
+            if (butex != nullptr && butex != CLOSING_GUARD) {
+                butex->fetch_add(1, butil::memory_order_relaxed);
+                butex_wake_all(butex);
+            }
+        }
+    }
+    DLOG(INFO) << "EpollThread=" << _tid << "(epfd="
+               << initial_epfd << ") is about to stop";
+    return nullptr;
+}
+#endif
 
 EpollThread epoll_thread[BTHREAD_EPOLL_THREAD_NUM];
 
@@ -501,6 +688,8 @@ int bthread_connect(int sockfd, const sockaddr* serv_addr,
     if (bthread_fd_wait(sockfd, EPOLLOUT) < 0) {
 #elif defined(OS_MACOSX)
     if (bthread_fd_wait(sockfd, EVFILT_WRITE) < 0) {
+#elif defined(OS_WIN)
+    if (bthread_fd_wait(sockfd, POLLOUT) < 0) {
 #endif
         return -1;
     }
@@ -537,6 +726,8 @@ int bthread_timed_connect(int sockfd, const struct sockaddr* serv_addr,
     if (bthread_fd_timedwait(sockfd, EPOLLOUT, abstime) < 0) {
 #elif defined(OS_MACOSX)
     if (bthread_fd_timedwait(sockfd, EVFILT_WRITE, abstime) < 0) {
+#elif defined(OS_WIN)
+    if (bthread_fd_timedwait(sockfd, POLLOUT, abstime) < 0) {
 #endif
         return -1;
     }

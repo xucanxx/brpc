@@ -48,6 +48,17 @@
 // retain it across a call that may suspend. In particular, evaluate a possibly
 // suspending RHS before assigning it to name(). Initializers must not suspend.
 // Constant-initialized trivial types have no dynamic initialization/exit hook.
+#ifdef _MSC_VER
+// MSVC has neither this form of inline asm nor GNU statement attributes, so the
+// opaque barrier is replaced by __declspec(noinline): the accessor is a real
+// call, therefore the TLS address is re-resolved on every use and cannot be
+// cached across a bthread suspension.
+#define BUTIL_THREAD_LOCAL(type, name, ...)                                  \
+    __declspec(noinline) type& name() {                                       \
+        static thread_local type tls_value = __VA_ARGS__;                    \
+        return tls_value;                                                    \
+    }
+#else
 #define BUTIL_THREAD_LOCAL(type, name, ...)                                  \
     __attribute__((noinline, unused)) type& name() {                          \
         static thread_local type tls_value = __VA_ARGS__;                    \
@@ -55,9 +66,28 @@
         asm volatile("" : "+r"(tls_ptr) : : "memory");                       \
         return *tls_ptr;                                                     \
     }
+#endif  // _MSC_VER
 
 // Legacy interfaces retained for source compatibility. Prefer BUTIL_THREAD_LOCAL
 // for new code: it hides the storage and needs no separate get/set/ptr macros.
+#ifdef _MSC_VER
+
+#define BAIDU_VOLATILE_THREAD_LOCAL(type, var_name, default_value)             \
+  BAIDU_THREAD_LOCAL type var_name = default_value;                            \
+  __declspec(noinline) type get_##var_name(void) { return var_name; }          \
+  __declspec(noinline) type *get_ptr_##var_name(void) { return &var_name; }    \
+  __declspec(noinline) void set_##var_name(type v) { var_name = v; }
+
+ #define STATIC_MEMBER_BAIDU_VOLATILE_THREAD_LOCAL(type, var_name)              \
+   static BAIDU_THREAD_LOCAL type var_name;                                     \
+   static __declspec(noinline) type get_##var_name(void) { return var_name; }   \
+   static __declspec(noinline) type *get_ptr_##var_name(void) {                 \
+     return &var_name;                                                          \
+   }                                                                            \
+   static __declspec(noinline) void set_##var_name(type v) { var_name = v; }
+
+#else  // !_MSC_VER
+
 #define BAIDU_VOLATILE_THREAD_LOCAL(type, var_name, default_value)             \
   BAIDU_THREAD_LOCAL type var_name = default_value;                            \
   __attribute__((noinline, unused)) type get_##var_name(void) {                \
@@ -89,6 +119,8 @@
      asm volatile("");                                                          \
      var_name = v;                                                              \
    }
+
+#endif  // !_MSC_VER
 
 // Always use the accessors to prevent TLS address caching across suspension,
 // regardless of compiler or architecture.

@@ -60,7 +60,7 @@ public:
     // The queue contains at most memsize/sizeof(T) items.
     BoundedQueue(void* mem, size_t memsize, StorageOwnership ownership)
         : _count(0)
-        , _cap(memsize / sizeof(T))
+        , _cap(static_cast<uint32_t>(memsize / sizeof(T)))
         , _start(0)
         , _ownership(ownership)
         , _items(mem) {

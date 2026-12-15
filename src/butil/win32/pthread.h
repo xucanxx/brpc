@@ -62,7 +62,11 @@ extern "C" {
 typedef DWORD pthread_t;
 typedef DWORD pthread_key_t;
 typedef SRWLOCK pthread_mutex_t;
-typedef SRWLOCK pthread_spinlock_t;
+// Not a bare SRWLOCK: butil/scoped_lock.h specialises std::lock_guard and
+// std::unique_lock for both pthread_mutex_t and pthread_spinlock_t, and two
+// explicit specialisations of the same type are ill-formed. A distinct wrapper
+// keeps them apart while still being a plain SRWLOCK underneath.
+typedef struct pthread_spinlock_t { SRWLOCK lock; } pthread_spinlock_t;
 typedef CONDITION_VARIABLE pthread_cond_t;
 typedef INIT_ONCE pthread_once_t;
 typedef int pthread_mutexattr_t;
@@ -244,7 +248,7 @@ static __inline int pthread_spin_init(pthread_spinlock_t* lock, int pshared) {
     if (pshared != PTHREAD_PROCESS_PRIVATE) {
         return EINVAL;
     }
-    InitializeSRWLock(lock);
+    InitializeSRWLock(&lock->lock);
     return 0;
 }
 static __inline int pthread_spin_destroy(pthread_spinlock_t* lock) {
@@ -252,15 +256,15 @@ static __inline int pthread_spin_destroy(pthread_spinlock_t* lock) {
     return 0;
 }
 static __inline int pthread_spin_lock(pthread_spinlock_t* lock) {
-    AcquireSRWLockExclusive(lock);
+    AcquireSRWLockExclusive(&lock->lock);
     return 0;
 }
 static __inline int pthread_spin_trylock(pthread_spinlock_t* lock) {
     // scoped_lock.h relies on 0 meaning "acquired".
-    return TryAcquireSRWLockExclusive(lock) ? 0 : EBUSY;
+    return TryAcquireSRWLockExclusive(&lock->lock) ? 0 : EBUSY;
 }
 static __inline int pthread_spin_unlock(pthread_spinlock_t* lock) {
-    ReleaseSRWLockExclusive(lock);
+    ReleaseSRWLockExclusive(&lock->lock);
     return 0;
 }
 
